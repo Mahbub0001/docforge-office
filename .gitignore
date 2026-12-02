@@ -1,0 +1,29 @@
+# Dependencies & Virtualenvs
+node_modules/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# Build & Package Outputs
+apps/web/.next/
+apps/web/out/
+apps/api/dist/
+apps/api/build/
+apps/desktop/dist/
+apps/desktop/release/
+apps/desktop/resources/
+
+# Environment & Local Secrets
+.env
+.env.local
+.env.*.local
+
+# OS & Scratch
+.DS_Store
+Thumbs.db
+*.log
+*.tsbuildinfo
+apps/web/next-env.d.ts
+.superpowers/
