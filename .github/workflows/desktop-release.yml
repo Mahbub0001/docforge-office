@@ -1,0 +1,147 @@
+name: Desktop Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build Desktop (${{ matrix.platform_label }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform_label: windows
+            builder_flag: --win
+            artifact_pattern: "apps/desktop/release/*.exe"
+          - os: ubuntu-latest
+            platform_label: linux
+            builder_flag: --linux
+            artifact_pattern: "apps/desktop/release/*.AppImage"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv and Python 3.14
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.14"
+          enable-cache: true
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Sync version from git tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        working-directory: apps/desktop
+        shell: bash
+        run: |
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          npm version "$TAG_VERSION" --no-git-tag-version --allow-same-version
+
+      - name: Build FastAPI sidecar (PyInstaller onedir)
+        working-directory: apps/api
+        shell: bash
+        env:
+          PYINSTALLER_EXTRA_ARGS: ${{ matrix.os == 'windows-latest' && '--collect-submodules win32com --hidden-import pythoncom --hidden-import pywintypes' || '' }}
+        run: |
+          uv sync --locked
+          EXTRA_ARGS=()
+          if [ -n "$PYINSTALLER_EXTRA_ARGS" ]; then
+            read -ra EXTRA_ARGS <<< "$PYINSTALLER_EXTRA_ARGS"
+          fi
+          uv run --with pyinstaller pyinstaller \
+            --onedir \
+            --noconfirm \
+            --clean \
+            --name docforge-api \
+            --collect-submodules app \
+            --collect-submodules uvicorn \
+            --collect-data rapidocr_onnxruntime \
+            --collect-data onnxruntime \
+            --collect-data docx \
+            --collect-data pptx \
+            --collect-all pymupdf \
+            --collect-submodules pdf2docx \
+            --collect-submodules pikepdf \
+            --collect-submodules msoffcrypto \
+            "${EXTRA_ARGS[@]}" \
+            docforge_entry.py
+          rm -rf ../desktop/resources/api
+          mkdir -p ../desktop/resources/api
+          cp -R dist/docforge-api/. ../desktop/resources/api/
+
+      - name: Build Next.js standalone workbench
+        working-directory: apps/web
+        shell: bash
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install
+          fi
+          npm run build
+          rm -rf ../desktop/resources/web
+          mkdir -p ../desktop/resources/web
+          if [ -f .next/standalone/apps/web/server.js ]; then
+            STANDALONE_SRC=".next/standalone/apps/web"
+          else
+            STANDALONE_SRC=".next/standalone"
+          fi
+          cp -R "$STANDALONE_SRC"/. ../desktop/resources/web/
+          if [ "$STANDALONE_SRC" != ".next/standalone" ] && [ -d .next/standalone/node_modules ]; then
+            cp -R .next/standalone/node_modules ../desktop/resources/web/node_modules
+          fi
+          mkdir -p ../desktop/resources/web/.next
+          cp -R .next/static ../desktop/resources/web/.next/static
+          if [ -d public ]; then
+            cp -R public ../desktop/resources/web/public
+          fi
+          test -f ../desktop/resources/web/server.js
+
+      - name: Build Electron desktop installer
+        working-directory: apps/desktop
+        shell: bash
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install
+          fi
+          npm run build
+          npx electron-builder ${{ matrix.builder_flag }} --publish never
+
+      - name: Upload installer artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: docforge-desktop-${{ matrix.platform_label }}
+          path: ${{ matrix.artifact_pattern }}
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download built installers
+        uses: actions/download-artifact@v4
+        with:
+          path: dist-artifacts
+          merge-multiple: true
+
+      - name: Attach assets to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist-artifacts/*
+          generate_release_notes: true
