@@ -1,0 +1,61 @@
+services:
+  api:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile.vercel
+    ports:
+      - "8000:80"
+    environment:
+      - PORT=80
+      - DOCFORGE_RUNTIME=local
+      - DOCFORGE_STORAGE_MODE=local
+      - DOCFORGE_MAX_FILE_MB=100
+      - DOCFORGE_MAX_BATCH_MB=300
+      - DOCFORGE_JOB_TTL_SECONDS=1200
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:80/api/engine/health')"
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+
+  web:
+    build:
+      context: ./apps/web
+      dockerfile_inline: |
+        FROM node:24-slim
+        WORKDIR /app
+        COPY package*.json ./
+        RUN if [ -f package-lock.json ]; then npm ci; else npm install; fi
+        COPY . .
+        RUN npm run build
+        RUN set -e; \
+            if [ -f .next/standalone/apps/web/server.js ]; then \
+              TARGET=".next/standalone/apps/web"; \
+            else \
+              TARGET=".next/standalone"; \
+            fi; \
+            test -f "$$TARGET/server.js"; \
+            mkdir -p "$$TARGET/.next"; \
+            cp -r .next/static "$$TARGET/.next/static"; \
+            if [ -d public ]; then cp -r public "$$TARGET/public"; fi
+        EXPOSE 3000
+        ENV NODE_ENV=production
+        ENV HOSTNAME=0.0.0.0
+        ENV PORT=3000
+        CMD ["sh", "-c", "if [ -f .next/standalone/apps/web/server.js ]; then exec node .next/standalone/apps/web/server.js; else exec node .next/standalone/server.js; fi"]
+    ports:
+      - "3000:3000"
+    environment:
+      - BACKEND_INTERNAL_URL=http://api:80
+      - PORT=3000
+      - HOSTNAME=0.0.0.0
+    depends_on:
+      api:
+        condition: service_healthy

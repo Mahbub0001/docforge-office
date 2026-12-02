@@ -1,0 +1,51 @@
+appId: com.docforge.office
+productName: DocForge Office
+copyright: Copyright (c) 2026 DocForge Office
+
+directories:
+  output: release
+  buildResources: build
+
+files:
+  - dist/**/*
+  - package.json
+
+extraResources:
+  - from: resources/api
+    to: api
+    filter:
+      - "**/*"
+  - from: resources/web
+    to: web
+    filter:
+      - "**/*"
+
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+
+nsis:
+  artifactName: DocForge-Office-Setup-${version}.${ext}
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+
+portable:
+  artifactName: DocForge-Office-Portable-${version}.${ext}
+
+linux:
+  target:
+    - target: AppImage
+      arch:
+        - x64
+  category: Office
+
+appImage:
+  artifactName: DocForge-Office-${version}.${ext}

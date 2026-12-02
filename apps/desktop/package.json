@@ -1,0 +1,22 @@
+{
+  "name": "docforge-office-desktop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "DocForge Office desktop shell bundling Next.js standalone UI and FastAPI conversion engine.",
+  "main": "dist/main.js",
+  "author": "DocForge Office",
+  "license": "MIT",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit",
+    "dev": "npm run build && electron .",
+    "pack": "npm run build && electron-builder --dir",
+    "dist": "npm run build && electron-builder --publish never"
+  },
+  "devDependencies": {
+    "@types/node": "^24.1.0",
+    "electron": "^45.6.0",
+    "electron-builder": "^26.18.0",
+    "typescript": "^5.9.3"
+  }
+}
