@@ -201,3 +201,28 @@ def test_pdf_to_pptx_native_and_scanned_ocr(tmp_path: Path):
     assert any("ocr disabled" in w.lower() for w in meta_no_ocr["warnings"])
     prs_no_ocr = Presentation(scan_no_ocr_pptx)
     assert any(sh.shape_type == MSO_SHAPE_TYPE.PICTURE for sh in prs_no_ocr.slides[0].shapes)
+
+
+def test_pdf_to_pptx_graphic_slide_preserves_background_and_editable_text(tmp_path: Path):
+    slide_pdf = tmp_path / "graphic_slide.pdf"
+    doc = pymupdf.open()
+    p = doc.new_page(width=960, height=540)
+    p.draw_rect(p.rect, color=None, fill=(0.11, 0.25, 0.21))
+    p.draw_circle((780, 220), 28, color=None, fill=(0.80, 0.54, 0.14))
+    p.insert_text((72, 200), "Survey Research Deck", fontsize=36, fontname="tiro", color=(1, 1, 1))
+    doc.save(slide_pdf)
+    doc.close()
+
+    caps = detect_capabilities(Settings())
+    out_pptx = tmp_path / "graphic_slide.pptx"
+    convert_pdf_to_pptx(
+        slide_pdf,
+        out_pptx,
+        ConversionOptions(slide_mode="smart_editable", aspect_ratio="16:9"),
+        caps,
+    )
+    prs = Presentation(out_pptx)
+    assert len(prs.slides) == 1
+    assert any(sh.shape_type == MSO_SHAPE_TYPE.PICTURE for sh in prs.slides[0].shapes)
+    texts = "\n".join(sh.text for sh in prs.slides[0].shapes if sh.has_text_frame)
+    assert "Survey Research Deck" in texts

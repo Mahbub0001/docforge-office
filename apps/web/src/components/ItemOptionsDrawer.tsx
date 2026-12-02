@@ -193,6 +193,31 @@ export function ItemOptionsDrawer({
 
         {(toolId === "pdf_to_docx" || toolId === "pdf_to_pptx") && (
           <>
+            {toolId === "pdf_to_docx" && (
+              <div>
+                <label
+                  htmlFor={`${itemId}-pdf-layout`}
+                  className="mb-1 block text-xs font-semibold text-[var(--ink-secondary)]"
+                >
+                  Layout fidelity
+                </label>
+                <select
+                  id={`${itemId}-pdf-layout`}
+                  value={options.pdf_layout_mode ?? "auto"}
+                  onChange={(e) =>
+                    update({
+                      pdf_layout_mode: e.target.value as ConversionOptions["pdf_layout_mode"],
+                    })
+                  }
+                  className="min-h-[44px] w-full rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--ink-primary)]"
+                >
+                  <option value="auto">Auto (Smart layout)</option>
+                  <option value="exact_layout">Exact layout (slides / cards)</option>
+                  <option value="flowing">Flowing text (reports / essays)</option>
+                </select>
+              </div>
+            )}
+
             <label className="flex min-h-[44px] cursor-pointer items-center gap-2.5 text-sm text-[var(--ink-primary)]">
               <input
                 type="checkbox"

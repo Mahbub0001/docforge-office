@@ -17,6 +17,7 @@ from app.models.schemas import (
 from app.services.capabilities import detect_capabilities
 from app.services.converters.pdf_to_docx import (
     NeedsPasswordError,
+    _split_glued_token,
     convert_pdf_to_docx,
     unlock_pdf,
 )
@@ -157,3 +158,51 @@ def test_bangla_ocr_without_tesseract_gives_clear_error():
     with pytest.raises(ConversionError) as exc:
         run_ocr_on_image(buf.getvalue(), "ben+eng", fake_caps)
     assert "bangla" in str(exc.value).lower() or "tesseract" in str(exc.value).lower()
+
+
+def test_graphic_slide_pdf_auto_selects_layout_exact_and_preserves_editable_text(tmp_path: Path):
+    slide_pdf = tmp_path / "survey_slides.pdf"
+    pdf = pymupdf.open()
+    p1 = pdf.new_page(width=960, height=540)
+    p1.draw_rect(p1.rect, color=None, fill=(0.11, 0.25, 0.21))
+    for i in range(5):
+        p1.draw_circle((700 + i * 40, 200), 12, color=None, fill=(0.80, 0.54, 0.14))
+    p1.insert_text((72, 200), "Survey Research", fontsize=42, fontname="tiro", color=(1, 1, 1))
+    p1.insert_text((72, 245), "ET 401: Educational Research and Data Analysis", fontsize=16, fontname="tiro", color=(0.9, 0.9, 0.1))
+
+    p2 = pdf.new_page(width=960, height=540)
+    p2.draw_rect(pymupdf.Rect(60, 200, 320, 480), color=None, fill=(0.93, 0.96, 0.95))
+    p2.insert_text((56, 70), "What is Survey Research", fontsize=28, fontname="tiro", color=(0.09, 0.27, 0.22))
+    p2.insert_text((56, 130), "Examine its ", fontsize=16, fontname="tiro", color=(0.15, 0.15, 0.15))
+    p2.insert_text((146, 130), "attitudes, opinions, behaviors", fontsize=16, fontname="tiit", color=(0.88, 0.1, 0.08))
+    pdf.save(slide_pdf)
+    pdf.close()
+
+    caps = detect_capabilities(Settings())
+    out_docx = tmp_path / "survey_slides.docx"
+    meta = convert_pdf_to_docx(
+        slide_pdf,
+        out_docx,
+        ConversionOptions(pdf_layout_mode="auto"),
+        caps,
+    )
+
+    assert meta["engine_used"] == "layout_exact"
+    assert meta["page_count"] == 2
+    opened = Document(out_docx)
+    assert len(opened.sections) == 2
+    assert opened.sections[0].page_width.pt == pytest.approx(960.0, abs=1.0)
+    assert opened.sections[0].page_height.pt == pytest.approx(540.0, abs=1.0)
+
+    xml_text = "".join(opened.element.body.itertext())
+    assert "Survey Research" in xml_text
+    assert "Educational Research and Data Analysis" in xml_text
+    assert "attitudes, opinions, behaviors" in xml_text
+    assert "Examine its attitudes" in xml_text or "attitudes, opinions" in xml_text
+
+
+def test_glued_word_repair_splits_known_pdf_vocabulary():
+    vocab = {"quantitative", "research", "procedure", "in", "survey"}
+    assert _split_glued_token("quantitativeresearch", vocab) == "quantitative research"
+    assert _split_glued_token("procedurein", vocab) == "procedure in"
+    assert _split_glued_token("research", vocab) == "research"

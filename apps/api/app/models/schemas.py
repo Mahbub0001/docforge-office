@@ -64,9 +64,10 @@ class ConversionOptions(BaseModel):
     fit_to_page_width: bool = True
     orientation: Literal["auto", "portrait", "landscape"] = "auto"
 
-    # OCR
+    # OCR & PDF layout
     ocr_enabled: bool = False
     ocr_language: Literal["eng", "ben+eng"] = "eng"
+    pdf_layout_mode: Literal["auto", "exact_layout", "flowing"] = "auto"
 
     # DOCX / PDF -> PPTX
     slide_mode: Literal["smart_editable", "exact_visual"] = "smart_editable"

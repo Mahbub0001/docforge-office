@@ -7,6 +7,7 @@ from typing import Any
 
 import pymupdf
 from PIL import Image
+from pptx.dml.color import RGBColor
 from pptx.util import Inches, Pt
 
 from app.models.schemas import CapabilitiesResponse, ConversionOptions
@@ -16,6 +17,12 @@ from app.services.converters.doc_to_pptx import (
     apply_slide_background,
     create_presentation,
     get_theme,
+)
+from app.services.converters.pdf_layout_utils import (
+    extract_logical_text_groups,
+    render_text_stripped_background,
+    rgb_int_to_tuple,
+    should_use_exact_layout,
 )
 from app.services.converters.pdf_to_docx import unlock_pdf
 from app.services.exceptions import ConversionError
@@ -198,6 +205,83 @@ def convert_pdf_to_pptx(
 
                 # Native text PDF page
                 slide = prs.slides.add_slide(blank_layout)
+                if should_use_exact_layout(page):
+                    groups = extract_logical_text_groups(page)
+                    bg = render_text_stripped_background(src_doc, page_idx, groups, dpi=180)
+                    has_image = bg is not None
+                    if bg is not None:
+                        bg_bytes, _ = bg
+                        slide.shapes.add_picture(
+                            io.BytesIO(bg_bytes),
+                            Inches(0),
+                            Inches(0),
+                            width=Inches(width_in),
+                            height=Inches(height_in),
+                        )
+                    else:
+                        apply_slide_background(slide, theme.bg)
+
+                    scale_x = width_in / page_w
+                    scale_y = height_in / page_h
+                    scale_pt = (height_in * 72.0) / page_h
+                    extracted_titles: list[str] = []
+                    bullets = []
+
+                    for idx_g, grp in enumerate(groups):
+                        bx0, by0, bx1, by1 = grp["bbox"]
+                        right_limit = page_w - 8.0
+                        for idx_o, other in enumerate(groups):
+                            if idx_g == idx_o:
+                                continue
+                            ox0, oy0, _ox1, oy1 = other["bbox"]
+                            if ox0 >= bx1 - 2.0 and not (oy1 < by0 or oy0 > by1):
+                                right_limit = min(right_limit, ox0 - 6.0)
+
+                        orig_w = max(8.0, bx1 - bx0)
+                        w_pt = min(max(orig_w * 1.18, orig_w + 18.0), max(orig_w, right_limit - bx0))
+                        left = max(0.05, min(width_in - 0.5, bx0 * scale_x))
+                        top = max(0.05, min(height_in - 0.3, by0 * scale_y))
+                        box_w = max(0.4, min(width_in - left - 0.05, w_pt * scale_x))
+                        box_h = max(0.25, min(height_in - top - 0.05, ((by1 - by0) + 6.0) * scale_y))
+
+                        tb = slide.shapes.add_textbox(
+                            Inches(left),
+                            Inches(top),
+                            Inches(box_w),
+                            Inches(box_h),
+                        )
+                        tf = tb.text_frame
+                        tf.word_wrap = len(grp["lines"]) > 1
+                        tf.margin_left = tf.margin_right = tf.margin_top = tf.margin_bottom = 0
+
+                        for l_idx, line_spans in enumerate(grp["lines"]):
+                            p = tf.paragraphs[0] if l_idx == 0 else tf.add_paragraph()
+                            line_str = "".join(sp["text"] for sp in line_spans).strip()
+                            if idx_g == 0 and l_idx == 0 and line_str:
+                                extracted_titles.append(line_str[:90])
+                            if l_idx == 0 and line_str:
+                                bullets.append(line_str[:100])
+                            for sp in line_spans:
+                                run = p.add_run()
+                                run.text = sp["text"]
+                                run.font.name = sp["font"]
+                                run.font.size = Pt(max(8.0, round(sp["size"] * scale_pt, 1)))
+                                run.font.bold = bool(sp["bold"])
+                                run.font.italic = bool(sp["italic"])
+                                r_c, g_c, b_c = rgb_int_to_tuple(int(sp["color_int"]))
+                                run.font.color.rgb = RGBColor(r_c, g_c, b_c)
+
+                    outline_summary.append(
+                        {
+                            "index": slide_idx,
+                            "title": extracted_titles[0] if extracted_titles else f"Page {page_idx + 1}",
+                            "bullets": bullets[:5],
+                            "has_table": False,
+                            "has_image": has_image,
+                        }
+                    )
+                    continue
+
                 apply_slide_background(slide, theme.bg)
                 text_dict = page.get_text("dict")
                 blocks = text_dict.get("blocks", [])

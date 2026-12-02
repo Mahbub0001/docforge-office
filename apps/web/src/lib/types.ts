@@ -59,9 +59,10 @@ export interface ConversionOptions {
   // XLSX -> PDF & Images -> PDF
   fit_to_page_width?: boolean;
   orientation?: "auto" | "portrait" | "landscape";
-  // OCR
+  // OCR & PDF layout
   ocr_enabled?: boolean;
   ocr_language?: "eng" | "ben+eng";
+  pdf_layout_mode?: "auto" | "exact_layout" | "flowing";
   // DOCX / PDF -> PPTX
   slide_mode?: "smart_editable" | "exact_visual";
   aspect_ratio?: "16:9" | "4:3";
