@@ -19,6 +19,10 @@ extraResources:
     to: web
     filter:
       - "**/*"
+  - from: resources/web/node_modules
+    to: web/node_modules
+    filter:
+      - "**/*"
 
 win:
   target:
